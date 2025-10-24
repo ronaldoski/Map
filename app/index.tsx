@@ -81,6 +81,7 @@ export default function Index() {
       // buffer the last message until socket opens
       pendingRef.current = message;
     }
+    setInterval(fetchData, 5000); // fetch data every 5 seconds
   }, [coords]);
 
   const getCoords = async () => {
