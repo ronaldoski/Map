@@ -2,16 +2,27 @@ import { Text, View, Platform, StyleSheet } from "react-native";
 import { useState, useEffect, useRef } from "react";
 import { requestForegroundPermissionsAsync, getCurrentPositionAsync } from 'expo-location';
 
+
+// Type definition for message format
+type LocationMessage = {
+  id: string;
+  latitude: number;
+  longitude: number;
+};
+
 export default function Index() {
   const [coords, setCoords] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [MapComponent, setMapComponent] = useState<any>(null);
   const [region, setRegion] = useState<any>(null);
+  const [remoteData, setRemoteData] = useState<any>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const pendingRef = useRef<any>(null);
+ // const WSS_URL = 'ws://10.43.170.135:1880/ws/positions';
   const WS_URL = 'ws://10.43.170.135:1880/ws/map';
+  const WSS_URL = 'ws://10.43.170.135:1880/ws/positions';
 
   // dynamic import of react-native-maps (avoid web native-only import)
   useEffect(() => {
@@ -28,7 +39,8 @@ export default function Index() {
   // open websocket once on mount
   useEffect(() => {
     const ws = new WebSocket(WS_URL);
-    wsRef.current = ws;
+    const ws2 = new WebSocket(WSS_URL);
+  
 
     ws.onopen = () => {
       console.log('WebSocket Connected');
@@ -41,6 +53,7 @@ export default function Index() {
           console.warn('Failed to send pending message', e);
         }
       }
+      ws
     };
 
     ws.onmessage = (ev) => {
@@ -56,9 +69,38 @@ export default function Index() {
       wsRef.current = null;
     };
 
+  
+
+    ws2.onopen = () => {
+      console.log('WSS (receive) connected');
+    };
+
+    ws2.onmessage = (ev) => {
+      console.log('WSS (receive) message:', ev.data);
+      try {
+        const parsed = JSON.parse(ev.data) as LocationMessage;
+        if ('id' in parsed && 'latitude' in parsed && 'longitude' in parsed) {
+          setRemoteData(parsed);
+        } else {
+          console.warn('Invalid message format received');
+        }
+      } catch (e) {
+        console.warn('Error parsing message:', e);
+      }
+    };
+
+    ws2.onerror = (ev) => {
+      console.warn('WSS (receive) error', ev);
+    };
+
+    ws2.onclose = () => {
+      console.log('WSS (receive) closed');
+     
+    };
     return () => {
       try {
         ws.close();
+        ws2.close();
       } catch (e) {}
       wsRef.current = null;
     };
@@ -67,7 +109,12 @@ export default function Index() {
   // send coords over websocket whenever coords changes
   useEffect(() => {
     if (!coords) return;
-    const message = { id: 'bilal', loc: coords };
+
+    const message: LocationMessage = {
+      id: 'bilal',
+      latitude: coords.latitude,
+      longitude: coords.longitude
+    };
 
     const ws = wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
@@ -78,10 +125,8 @@ export default function Index() {
         pendingRef.current = message;
       }
     } else {
-      // buffer the last message until socket opens
       pendingRef.current = message;
     }
-    setInterval(fetchData, 5000); // fetch data every 5 seconds
   }, [coords]);
 
   const getCoords = async () => {
@@ -120,7 +165,7 @@ export default function Index() {
       setLoading(false);
     }
   };
-
+setInterval(fetchData, 5000); // fetch data every 5 seconds
   useEffect(() => {
     fetchData();
   }, []);
