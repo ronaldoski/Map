@@ -1,4 +1,4 @@
-import { Text, View, Platform } from "react-native";
+import { Text, View, Platform, StyleSheet } from "react-native";
 import { useState, useEffect, useRef } from "react";
 import { requestForegroundPermissionsAsync, getCurrentPositionAsync } from 'expo-location';
 
@@ -11,7 +11,7 @@ export default function Index() {
 
   const wsRef = useRef<WebSocket | null>(null);
   const pendingRef = useRef<any>(null);
-  const WS_URL = 'ws://10.43.170.135:9001/ws/map';
+  const WS_URL = 'ws://10.43.170.135:1880/ws/map';
 
   // dynamic import of react-native-maps (avoid web native-only import)
   useEffect(() => {
@@ -125,28 +125,32 @@ export default function Index() {
   }, []);
 
   return (
-    <View
-      style={{
-        flex: 1,
-        justifyContent: "center",
-        alignItems: "center",
-      }}
-    >
-      {loading ? (
-        <Text>Chargement...</Text>
-      ) : error ? (
-        <Text>{error}</Text>
-      ) : (
-        <Text>{coords ? JSON.stringify(coords) : 'No coords'}</Text>
-      )}
+    <View style={styles.container}>
+      <View style={styles.statusContainer}>
+        {loading ? (
+          <View style={styles.statusBox}>
+            <Text style={styles.statusText}>Chargement...</Text>
+          </View>
+        ) : error ? (
+          <View style={[styles.statusBox, styles.errorBox]}>
+            <Text style={styles.errorText}>{error}</Text>
+          </View>
+        ) : (
+          <View style={styles.statusBox}>
+            <Text style={styles.coordsText}>
+              {coords ? `Lat: ${coords.latitude.toFixed(4)}\nLong: ${coords.longitude.toFixed(4)}` : 'No coords'}
+            </Text>
+          </View>
+        )}
+      </View>
 
       {Platform.OS === 'web' ? (
-        <View style={{ width: 300, height: 300, marginTop: 20, justifyContent: 'center', alignItems: 'center', backgroundColor: '#eee' }}>
-          <Text>Map not available on web</Text>
+        <View style={styles.webPlaceholder}>
+          <Text style={styles.placeholderText}>Map not available on web</Text>
         </View>
       ) : MapComponent && region ? (
         <MapComponent
-          style={{ width: 300, height: 300, marginTop: 20 }}
+          style={styles.map}
           initialRegion={region}
           region={region}
           showsUserLocation={true}
@@ -156,3 +160,66 @@ export default function Index() {
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#f5f5f5',
+    padding: 16,
+  },
+  statusContainer: {
+    marginBottom: 20,
+  },
+  statusBox: {
+    backgroundColor: '#fff',
+    padding: 15,
+    borderRadius: 10,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  errorBox: {
+    backgroundColor: '#ffe5e5',
+  },
+  statusText: {
+    fontSize: 16,
+    color: '#666',
+    textAlign: 'center',
+  },
+  errorText: {
+    fontSize: 16,
+    color: '#d32f2f',
+    textAlign: 'center',
+  },
+  coordsText: {
+    fontSize: 16,
+    color: '#2196f3',
+    textAlign: 'center',
+    lineHeight: 24,
+  },
+  map: {
+    width: '100%',
+    height: 400,
+    borderRadius: 15,
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  webPlaceholder: {
+    width: '100%',
+    height: 400,
+    backgroundColor: '#e0e0e0',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: 15,
+  },
+  placeholderText: {
+    fontSize: 16,
+    color: '#757575',
+  },
+});
