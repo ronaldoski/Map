@@ -2,9 +2,7 @@ import { Text, View, Platform, StyleSheet } from "react-native";
 import { useState, useEffect, useRef } from "react";
 import { requestForegroundPermissionsAsync, getCurrentPositionAsync } from 'expo-location';
 
-
-// Type definition for message format
-type LocationMessage = {
+type RemotePosition = {
   id: string;
   latitude: number;
   longitude: number;
@@ -15,117 +13,121 @@ export default function Index() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [MapComponent, setMapComponent] = useState<any>(null);
+  const [Marker, setMarker] = useState<any>(null);
   const [region, setRegion] = useState<any>(null);
-  const [remoteData, setRemoteData] = useState<any>(null);
+  const [remotePositions, setRemotePositions] = useState<RemotePosition[]>([]);
 
   const wsRef = useRef<WebSocket | null>(null);
-  const pendingRef = useRef<any>(null);
- // const WSS_URL = 'ws://10.43.170.135:1880/ws/positions';
-  const WS_URL = 'ws://10.43.170.135:1880/ws/map';
-  const WSS_URL = 'ws://10.43.170.135:1880/ws/positions';
+  const posRef = useRef<WebSocket | null>(null);
+  const intervalRef = useRef<NodeJS.Timeout | null>(null);
+  
+  const WS_URL = 'ws://10.43.170.135:1880/ws/positions';
+  const WSi = 'ws://10.43.170.135:1880/ws/map';
 
-  // dynamic import of react-native-maps (avoid web native-only import)
+  // Import MapView and Marker components
   useEffect(() => {
+    
     if (Platform.OS !== 'web') {
-      import('react-native-maps')
-        .then((m) => {
-          const MapView = m.default ?? m.MapView ?? m;
-          setMapComponent(() => MapView);
-        })
-        .catch(() => setMapComponent(null));
+      import('react-native-maps').then((m) => {
+        setMapComponent(() => m.default ?? m.MapView);
+        setMarker(() => m.Marker);
+      }).catch((e) => {
+        console.error('Failed to load maps:', e);
+        setMapComponent(null);
+        setMarker(null);
+      });
     }
   }, []);
 
-  // open websocket once on mount
+  // WebSocket setup
   useEffect(() => {
+    const pos = new WebSocket(WSi);
+    posRef.current = pos;
     const ws = new WebSocket(WS_URL);
-    const ws2 = new WebSocket(WSS_URL);
-  
+    wsRef.current = ws;
 
-    ws.onopen = () => {
-      console.log('WebSocket Connected');
-      // if we had a pending message (coords arrived before open), send it now
-      if (pendingRef.current) {
-        try {
-          ws.send(JSON.stringify(pendingRef.current));
-          pendingRef.current = null;
-        } catch (e) {
-          console.warn('Failed to send pending message', e);
-        }
+    // Setup pos WebSocket for sending position
+    pos.onopen = () => {
+      console.log('Position sending WebSocket connected');
+      // Send initial position if available
+      if (coords) {
+        sendPositionUpdate(coords);
       }
-      ws
     };
 
-    ws.onmessage = (ev) => {
-      console.log('Received:', ev.data);
+    pos.onerror = (error) => {
+      console.error('Position WebSocket Error:', error);
     };
 
-    ws.onerror = (ev) => {
-      console.warn('WebSocket error', ev);
+    pos.onclose = () => {
+      console.log('Position WebSocket closed');
+      posRef.current = null;
+    };
+
+    // Setup ws WebSocket for receiving positions
+    ws.onopen = () => {
+      console.log('Position receiving WebSocket connected');
+    };
+
+    ws.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        console.log('Received position:', data);
+        
+        if (data && typeof data === 'object' && 'id' in data && 'latitude' in data && 'longitude' in data) {
+          setRemotePositions(prev => {
+            const filtered = prev.filter(p => p.id !== data.id);
+            return [...filtered, data as RemotePosition];
+          });
+        }
+      } catch (e) {
+        console.warn('Failed to parse position data:', e);
+      }
+    };
+
+    ws.onerror = (error) => {
+      console.error('Receiving WebSocket Error:', error);
     };
 
     ws.onclose = () => {
-      console.log('WebSocket closed');
+      console.log('Receiving WebSocket closed');
       wsRef.current = null;
     };
 
-  
-
-    ws2.onopen = () => {
-      console.log('WSS (receive) connected');
-    };
-
-    ws2.onmessage = (ev) => {
-      console.log('WSS (receive) message:', ev.data);
-      try {
-        const parsed = JSON.parse(ev.data) as LocationMessage;
-        if ('id' in parsed && 'latitude' in parsed && 'longitude' in parsed) {
-          setRemoteData(parsed);
-        } else {
-          console.warn('Invalid message format received');
-        }
-      } catch (e) {
-        console.warn('Error parsing message:', e);
-      }
-    };
-
-    ws2.onerror = (ev) => {
-      console.warn('WSS (receive) error', ev);
-    };
-
-    ws2.onclose = () => {
-      console.log('WSS (receive) closed');
-     
-    };
     return () => {
-      try {
-        ws.close();
-        ws2.close();
-      } catch (e) {}
-      wsRef.current = null;
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+      if (posRef.current) {
+        posRef.current.close();
+        posRef.current = null;
+      }
     };
   }, []);
 
-  // send coords over websocket whenever coords changes
-  useEffect(() => {
-    if (!coords) return;
+  // Function to send position update
+  const sendPositionUpdate = (position: any) => {
+    if (!posRef.current || posRef.current.readyState !== WebSocket.OPEN) return;
 
-    const message: LocationMessage = {
+    const message = {
       id: 'bilal',
-      latitude: coords.latitude,
-      longitude: coords.longitude
+      latitude: position.latitude,
+      longitude: position.longitude
     };
 
-    const ws = wsRef.current;
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      try {
-        ws.send(JSON.stringify(message));
-      } catch (e) {
-        console.warn('Send failed, buffering', e);
-        pendingRef.current = message;
-      }
-    } else {
-      pendingRef.current = message;
+    try {
+      posRef.current.send(JSON.stringify(message));
+      console.log('Position sent:', message);
+    } catch (e) {
+      console.warn('Failed to send position:', e);
+    }
+  };
+
+  // Send position updates when coords change
+  useEffect(() => {
+    if (coords) {
+      sendPositionUpdate(coords);
     }
   }, [coords]);
 
@@ -165,13 +167,19 @@ export default function Index() {
       setLoading(false);
     }
   };
-setInterval(fetchData, 5000); // fetch data every 5 seconds
+  // Update fetchData interval properly
   useEffect(() => {
-    fetchData();
+    fetchData(); // Initial fetch
+    const interval = setInterval(fetchData, 5000);
+    
+    return () => {
+      clearInterval(interval);
+    };
   }, []);
 
   return (
     <View style={styles.container}>
+      {/* Status display */}
       <View style={styles.statusContainer}>
         {loading ? (
           <View style={styles.statusBox}>
@@ -184,25 +192,55 @@ setInterval(fetchData, 5000); // fetch data every 5 seconds
         ) : (
           <View style={styles.statusBox}>
             <Text style={styles.coordsText}>
-              {coords ? `Lat: ${coords.latitude.toFixed(4)}\nLong: ${coords.longitude.toFixed(4)}` : 'No coords'}
+              {coords ? `Ma position:\nLat: ${coords.latitude.toFixed(4)}\nLong: ${coords.longitude.toFixed(4)}` : 'No coords'}
             </Text>
           </View>
         )}
       </View>
 
+      {/* Map with markers */}
       {Platform.OS === 'web' ? (
         <View style={styles.webPlaceholder}>
           <Text style={styles.placeholderText}>Map not available on web</Text>
         </View>
-      ) : MapComponent && region ? (
+      ) : MapComponent && Marker && region ? (
         <MapComponent
           style={styles.map}
           initialRegion={region}
           region={region}
           showsUserLocation={true}
           showsMyLocationButton={true}
-        />
+        >
+          {remotePositions.map((pos) => (
+            <Marker
+              key={pos.id}
+              coordinate={{
+                latitude: pos.latitude,
+                longitude: pos.longitude
+              }}
+              title={`Utilisateur: ${pos.id}`}
+              description={`Lat: ${pos.latitude.toFixed(4)}, Long: ${pos.longitude.toFixed(4)}`}
+              pinColor="#FF0000"
+            />
+          ))}
+        </MapComponent>
       ) : null}
+
+      {/* Remote positions list */}
+      <View style={styles.remoteContainer}>
+        <Text style={styles.sectionTitle}>
+          Positions reçues ({remotePositions.length}):
+        </Text>
+        {remotePositions.map((pos) => (
+          <View key={pos.id} style={styles.remotePosition}>
+            <Text style={styles.remoteId}>{pos.id}</Text>
+            <Text style={styles.remoteCoords}>
+              Lat: {pos.latitude.toFixed(4)}{'\n'}
+              Long: {pos.longitude.toFixed(4)}
+            </Text>
+          </View>
+        ))}
+      </View>
     </View>
   );
 }
@@ -267,5 +305,36 @@ const styles = StyleSheet.create({
   placeholderText: {
     fontSize: 16,
     color: '#757575',
+  },
+  remoteContainer: {
+    marginTop: 20,
+    backgroundColor: '#fff',
+    borderRadius: 10,
+    padding: 15,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  sectionTitle: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    marginBottom: 10,
+    color: '#333',
+  },
+  remotePosition: {
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#eee',
+  },
+  remoteId: {
+    fontSize: 16,
+    fontWeight: '500',
+    color: '#333',
+  },
+  remoteCoords: {
+    fontSize: 14,
+    color: '#666',
   },
 });
