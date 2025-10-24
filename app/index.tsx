@@ -1,6 +1,7 @@
-import { Text, View, Platform, StyleSheet } from "react-native";
+import { Text, View, Platform, StyleSheet, TextInput } from "react-native";
 import { useState, useEffect, useRef } from "react";
 import { requestForegroundPermissionsAsync, getCurrentPositionAsync } from 'expo-location';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 type RemotePosition = {
   id: string;
@@ -12,6 +13,7 @@ export default function Index() {
   const [coords, setCoords] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [pseudo, setPseudo] = useState<string>('');
   const [MapComponent, setMapComponent] = useState<any>(null);
   const [Marker, setMarker] = useState<any>(null);
   const [region, setRegion] = useState<any>(null);
@@ -23,6 +25,31 @@ export default function Index() {
   
   const WS_URL = 'ws://10.43.170.135:1880/ws/positions';
   const WSi = 'ws://10.43.170.135:1880/ws/map';
+  
+  // Add AsyncStorage functions
+  const saveDataToAsyncStorage = async (key: string, data: string) => {
+    try {
+      if (data) {
+        await AsyncStorage.setItem(key, JSON.stringify(data));
+        console.log('Pseudo saved:', data);
+      }
+    } catch (error) {
+      console.error('Error saving pseudo:', error);
+    }
+  };
+
+  const getDataFromAsyncStorage = async (key: string): Promise<string | null> => {
+    try {
+      const value = await AsyncStorage.getItem(key);
+      if (value) {
+        return JSON.parse(value);
+      }
+      return null;
+    } catch (error) {
+      console.error('Error reading pseudo:', error);
+      return null;
+    }
+  };
 
   // Import MapView and Marker components
   useEffect(() => {
@@ -106,12 +133,12 @@ export default function Index() {
     };
   }, []);
 
-  // Function to send position update
+  // Modify sendPositionUpdate to use the pseudo
   const sendPositionUpdate = (position: any) => {
     if (!posRef.current || posRef.current.readyState !== WebSocket.OPEN) return;
 
     const message = {
-      id: 'bilal',
+      id: pseudo || 'anonymous',  // Use stored pseudo or fallback
       latitude: position.latitude,
       longitude: position.longitude
     };
@@ -177,8 +204,33 @@ export default function Index() {
     };
   }, []);
 
+  // Load pseudo on component mount
+  useEffect(() => {
+    const loadPseudo = async () => {
+      const savedPseudo = await getDataFromAsyncStorage('pseudo');
+      if (savedPseudo) {
+        setPseudo(savedPseudo);
+      }
+    };
+    loadPseudo();
+  }, []);
+
   return (
     <View style={styles.container}>
+      {/* Pseudo input section */}
+      <View style={styles.pseudoContainer}>
+        <Text style={styles.label}>Mon pseudo:</Text>
+        <TextInput
+          style={styles.input}
+          value={pseudo}
+          onChangeText={(text) => {
+            setPseudo(text);
+            saveDataToAsyncStorage('pseudo', text);
+          }}
+          placeholder="Entrer votre pseudo"
+        />
+      </View>
+
       {/* Status display */}
       <View style={styles.statusContainer}>
         {loading ? (
@@ -336,5 +388,30 @@ const styles = StyleSheet.create({
   remoteCoords: {
     fontSize: 14,
     color: '#666',
+  },
+  pseudoContainer: {
+    backgroundColor: '#fff',
+    padding: 15,
+    borderRadius: 10,
+    marginBottom: 20,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  label: {
+    fontSize: 16,
+    color: '#333',
+    marginBottom: 8,
+  },
+  input: {
+    height: 40,
+    borderWidth: 1,
+    borderColor: '#ddd',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    fontSize: 16,
+    color: '#333',
   },
 });
